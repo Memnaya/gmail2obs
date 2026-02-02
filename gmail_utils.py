@@ -1,25 +1,33 @@
 from googleapiclient.discovery import build
 from google.oauth2.credentials import Credentials
+from googleapiclient.errors import HttpError
 import base64
 
-def get_service(credentials_file="credentials.json", token_file="token.json"):
-    creds = Credentials.from_authorized_user_file(
-        token_file,
-        ["https://www.googleapis.com/auth/gmail.readonly"]
-    )
+def get_service(credentials_file, token_file, scopes=["https://www.googleapis.com/auth/gmail.readonly"]):
+    creds = Credentials.from_authorized_user_file(token_file, scopes)
     return build("gmail", "v1", credentials=creds)
 
-def get_new_messages(query="subject:Расписание is:unread", credentials_file="credentials.json", token_file="token.json"):
+def get_new_messages(credentials_file, token_file, query='subject:"Расписание САППОРТ" is:unread'):
     service = get_service(credentials_file, token_file)
-    results = service.users().messages().list(userId="me", q=query).execute()
-    msgs = []
-    for m in results.get("messages", []):
-        msg_data = service.users().messages().get(userId="me", id=m["id"], format="full").execute()
-        for part in msg_data["payload"].get("parts", []):
-            if part["mimeType"] == "text/html":
-                data = base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8")
-                msgs.append({
-                    "html_body": data,
-                    "id": m["id"]
-                })
-    return msgs
+    try:
+        results = service.users().messages().list(userId="me", q=query).execute()
+        messages = results.get("messages", [])
+        output = []
+
+        for msg in messages:
+            message = service.users().messages().get(userId="me", id=msg['id'], format='full').execute()
+            parts = message['payload'].get('parts', [])
+            body = ""
+            for part in parts:
+                if part.get('mimeType') == 'text/html':
+                    body = base64.urlsafe_b64decode(part['body']['data']).decode()
+                    break
+                    
+            if not body and 'body' in message['payload'] and 'data' in message['payload']['body']:
+                body = base64.urlsafe_b64decode(message['payload']['body']['data']).decode()
+            output.append({'id': msg['id'], 'html_body': body})
+        return output
+
+    except HttpError as error:
+        print(f"An error occurred: {error}")
+        return []
